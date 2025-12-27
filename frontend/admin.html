@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Admin Dashboard</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    
+    <style>
+        body { padding: 20px; background: #f8f9fa; font-family: 'Segoe UI', sans-serif; }
+        .card { border-radius: 12px; border: none; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
+        .badge-radius { font-size: 0.9rem; background-color: #e3f2fd; color: #0d6efd; border: 1px solid #0d6efd; }
+        .location-btn { font-size: 0.9rem; padding: 5px 12px; border-radius: 20px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2><i class="fas fa-user-shield text-primary"></i> Admin Panel</h2>
+        <div class="d-flex gap-2">
+            <a href="dashboard.html" class="btn btn-outline-primary"><i class="fas fa-chart-line"></i> View Logs</a>
+            <button class="btn btn-primary shadow-sm" onclick="registerUserPopup()"><i class="fas fa-user-plus"></i> New Employee</button>
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-body p-0">
+            <table class="table table-hover mb-0 align-middle">
+                <thead class="table-light">
+                    <tr>
+                        <th>Code</th>
+                        <th>Name</th>
+                        <th>Face?</th>
+                        <th>Setup Role</th>
+                        <th>Registered Locations</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody id="userTable">
+                    <tr><td colspan="6" class="text-center p-4">Loading data...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Smart URL Detection
+    const API_URL = window.location.protocol === 'file:' ? "http://127.0.0.1:8000" : "";
+
+    async function loadUsers() {
+        try {
+            const res = await fetch(`${API_URL}/users/`);
+            if (!res.ok) throw new Error("Server error");
+            const users = await res.json();
+            
+            const tbody = document.getElementById('userTable');
+            tbody.innerHTML = '';
+
+            if(users.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" class="text-center p-4">No employees found. Click "New Employee" to add one.</td></tr>';
+                return;
+            }
+
+            users.forEach(u => {
+                const statusBadge = u.has_face 
+                    ? '<span class="text-success"><i class="fas fa-check-circle"></i> Yes</span>' 
+                    : '<span class="text-danger"><i class="fas fa-times-circle"></i> No</span>';
+                
+                const roleBtn = u.can_add_location 
+                    ? `<button class="btn btn-sm btn-warning" onclick="toggleRole(${u.id})" title="Click to Lock"><i class="fas fa-unlock"></i> Setup ON</button>`
+                    : `<button class="btn btn-sm btn-outline-secondary" onclick="toggleRole(${u.id})" title="Click to Unlock"><i class="fas fa-lock"></i> Locked</button>`;
+
+                // MULTIPLE LOCATIONS LOGIC
+                let locHtml = '<span class="text-muted small">No Locations</span>';
+                
+                if (u.locations && u.locations.length > 0) {
+                    const locData = encodeURIComponent(JSON.stringify(u.locations));
+                    locHtml = `<button class="btn btn-outline-primary location-btn" onclick="showLocationList('${u.username}', '${locData}')">
+                                📍 ${u.locations.length} Site(s) Configured
+                               </button>`;
+                }
+
+                tbody.innerHTML += `
+                    <tr>
+                        <td><strong>${u.employee_code}</strong></td>
+                        <td>${u.username}</td>
+                        <td>${statusBadge}</td>
+                        <td>${roleBtn}</td>
+                        <td>${locHtml}</td>
+                        <td>
+                            <button class="btn btn-sm btn-outline-danger" disabled><i class="fas fa-trash"></i></button>
+                        </td>
+                    </tr>`;
+            });
+        } catch (error) {
+            document.getElementById('userTable').innerHTML = `<tr><td colspan="6" class="text-center text-danger p-4"><strong>Connection Failed!</strong><br>Ensure 'main.py' is running.</td></tr>`;
+        }
+    }
+
+    // Show popup with list of all locations for a user
+    function showLocationList(username, locDataEncoded) {
+        const locations = JSON.parse(decodeURIComponent(locDataEncoded));
+        
+        let listHtml = '<ul class="list-group text-start">';
+        locations.forEach((loc, index) => {
+            listHtml += `
+                <li class="list-group-item d-flex justify-content-between align-items-center">
+                    <div>
+                        <strong>Site #${index + 1}</strong> <br>
+                        <small class="text-muted">Radius: ${loc.radius}m</small>
+                    </div>
+                    <div>
+                        <a href="https://www.google.com/maps?q=${loc.latitude},${loc.longitude}" target="_blank" class="btn btn-sm btn-outline-info me-1" title="View Map">🗺️</a>
+                        <button class="btn btn-sm btn-outline-warning" onclick="editRadius(${loc.id}, ${loc.radius})" title="Edit Radius">✏️</button>
+                    </div>
+                </li>
+            `;
+        });
+        listHtml += '</ul>';
+
+        Swal.fire({
+            title: `${username}'s Locations`,
+            html: listHtml,
+            showCloseButton: true,
+            showConfirmButton: false,
+            width: '500px'
+        });
+    }
+
+    async function editRadius(locId, currentRadius) {
+        const { value: newRadius } = await Swal.fire({
+            title: 'Update Radius',
+            input: 'number',
+            inputLabel: `Current: ${currentRadius} meters`,
+            inputValue: currentRadius,
+            showCancelButton: true,
+            confirmButtonText: 'Save',
+            inputValidator: (value) => {
+                if (!value || value <= 0) return 'Enter a valid number!';
+            }
+        });
+
+        if (newRadius) {
+            const formData = new FormData();
+            formData.append('location_id', locId);
+            formData.append('new_radius', newRadius);
+
+            try {
+                await fetch(`${API_URL}/update_location_radius/`, { method: 'POST', body: formData });
+                Swal.fire('Saved!', `Radius updated to ${newRadius}m`, 'success');
+                loadUsers(); 
+            } catch(e) {
+                Swal.fire('Error', 'Failed to update', 'error');
+            }
+        }
+    }
+
+    async function toggleRole(id) {
+        await fetch(`${API_URL}/toggle_role/${id}`, { method: 'POST' });
+        loadUsers();
+    }
+
+    async function registerUserPopup() {
+        const { value: formValues } = await Swal.fire({
+            title: 'Add New Employee',
+            html:
+                '<div class="text-start mb-2"><label>Employee Code</label><input id="swal-code" class="form-control" placeholder="e.g. 101"></div>' +
+                '<div class="text-start mb-2"><label>Full Name</label><input id="swal-name" class="form-control" placeholder="e.g. John Doe"></div>' +
+                // NEW PASSWORD FIELD
+                '<div class="text-start"><label>Login Password</label><input id="swal-pass" type="password" class="form-control" placeholder="******"></div>',
+            focusConfirm: false,
+            showCancelButton: true,
+            confirmButtonText: 'Create User',
+            preConfirm: () => {
+                return [
+                    document.getElementById('swal-code').value,
+                    document.getElementById('swal-name').value,
+                    document.getElementById('swal-pass').value // Get Password
+                ]
+            }
+        });
+
+        if (formValues) {
+            // Check if fields are empty
+            if(!formValues[0] || !formValues[1] || !formValues[2]) {
+                Swal.fire('Error', 'All fields (Code, Name, Password) are required!', 'warning');
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('employee_code', formValues[0]);
+            formData.append('username', formValues[1]);
+            formData.append('password', formValues[2]); // Send Password to Backend
+            
+            try {
+                const res = await fetch(`${API_URL}/register_user/`, { method: 'POST', body: formData });
+                if(res.ok) {
+                    Swal.fire('Success', 'User Created Successfully', 'success');
+                    loadUsers();
+                } else {
+                    Swal.fire('Error', 'User code likely already exists', 'error');
+                }
+            } catch (e) {
+                Swal.fire('Error', 'Connection Failed', 'error');
+            }
+        }
+    }
+
+    loadUsers();
+</script>
+</body>
+</html>

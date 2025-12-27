@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Attendance Logs</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.datatables.net/1.13.4/css/dataTables.bootstrap5.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        body { background: #f4f6f9; padding: 20px; font-family: 'Segoe UI', sans-serif; }
+        .card { border-radius: 15px; border: none; box-shadow: 0 5px 15px rgba(0,0,0,0.05); }
+        .status-badge { padding: 8px 12px; border-radius: 30px; font-weight: 600; font-size: 0.85rem; }
+        .status-in { background-color: #d1e7dd; color: #0f5132; }
+        .status-out { background-color: #f8d7da; color: #842029; }
+        .status-mid { background-color: #fff3cd; color: #664d03; }
+        .table img { width: 45px; height: 45px; object-fit: cover; border-radius: 50%; cursor: pointer; border: 2px solid #eee; }
+        .table img:hover { transform: scale(1.1); border-color: #0d6efd; transition: 0.2s; }
+    </style>
+</head>
+<body>
+
+<div class="container-fluid">
+    <div class="row mb-4 align-items-center">
+        <div class="col-md-6"><h2><i class="fas fa-chart-line text-primary"></i> Live Logs</h2></div>
+        <div class="col-md-6 text-end">
+            <button class="btn btn-primary shadow-sm" onclick="fetchLogs()"><i class="fas fa-sync-alt"></i> Refresh</button>
+            <a href="admin.html" class="btn btn-outline-dark shadow-sm">User Management</a>
+        </div>
+    </div>
+
+    <div class="card p-4">
+        <table id="logsTable" class="table table-hover align-middle" style="width:100%">
+            <thead class="table-light">
+                <tr><th>ID</th><th>Photo</th><th>Name</th><th>Code</th><th>Date</th><th>Time</th><th>Status</th></tr>
+            </thead>
+            <tbody id="tableBody"></tbody>
+        </table>
+    </div>
+</div>
+
+<script src="https://code.jquery.com/jquery-3.5.1.js"></script>
+<script src="https://cdn.datatables.net/1.13.4/js/jquery.dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.4/js/dataTables.bootstrap5.min.js"></script>
+
+<script>
+    // --- SMART URL DETECTION ---
+    // If opened as file://, use localhost. If opened via server/ngrok, use relative path.
+    const API_URL = window.location.protocol === 'file:' ? "http://127.0.0.1:8000" : "";
+
+    async function fetchLogs() {
+        try {
+            const response = await fetch(`${API_URL}/attendance_logs/`);
+            if (!response.ok) throw new Error("Server not reachable");
+            const data = await response.json();
+            
+            let html = "";
+            data.forEach(log => {
+                let badgeClass = log.status_html.includes("IN") ? "status-in" : log.status_html.includes("OUT") ? "status-out" : "status-mid";
+                
+                // Fix Image URL for both file:// and http:// access
+                let imgUrl = log.image_url ? (API_URL + log.image_url) : "";
+                let thumbHtml = imgUrl ? `<img src="${imgUrl}" onclick="showImage('${imgUrl}', '${log.username}')">` : '<span class="text-muted small">No Image</span>';
+
+                html += `<tr>
+                    <td><span class="text-muted">#${log.id}</span></td>
+                    <td>${thumbHtml}</td>
+                    <td><strong>${log.username}</strong></td>
+                    <td><span class="badge bg-light text-dark border">${log.employee_code}</span></td>
+                    <td>${log.date}</td>
+                    <td>${log.time}</td>
+                    <td><span class="status-badge ${badgeClass}">${log.status_html}</span></td>
+                </tr>`;
+            });
+
+            if ($.fn.DataTable.isDataTable('#logsTable')) $('#logsTable').DataTable().destroy();
+            document.getElementById('tableBody').innerHTML = html;
+            $('#logsTable').DataTable({ order: [[0, 'desc']], pageLength: 10 });
+
+        } catch (error) {
+            Swal.fire({icon: 'error', title: 'Connection Failed', text: 'Ensure "main.py" is running!'});
+        }
+    }
+
+    function showImage(url, name) {
+        Swal.fire({ title: `Attendance: ${name}`, imageUrl: url, imageWidth: 400, imageAlt: 'Proof', showCloseButton: true, confirmButtonText: 'Close' });
+    }
+
+    $(document).ready(fetchLogs);
+</script>
+</body>
+</html>
